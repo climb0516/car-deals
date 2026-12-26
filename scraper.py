@@ -4,7 +4,7 @@
 - 降价榜：懂车帝排行榜接口 rank_data_type=52（本地经销商报价，按城市）
 - 月销量榜：懂车帝排行榜接口 rank_data_type=11（支持 month=YYYYMM）
 - 新车上市 / 即将上市：Google News RSS 标题解析
-- 最新上市车型（补充）：爱卡汽车新车频道
+- 近期上市 / 即将上市（补充）：汽车之家新车频道（按月分组，编辑整理）
 懂车帝接口没有公开文档，类型编号为实测结果。
 """
 import gzip, html, json, re, time, urllib.parse, urllib.request
@@ -119,9 +119,15 @@ def launches():
     out = []
     queries = [("正式上市 售价 万元 when:21d", "launched"), ("将于 月 日 上市 预售 when:30d", "upcoming"),
                ("新车 上市 指导价 万 when:21d", "launched")]
-    for q, kind in queries:
+    err = None
+    for i, (q, kind) in enumerate(queries):
         url = "https://news.google.com/rss/search?" + urllib.parse.urlencode({"q": q, "hl": "zh-CN", "gl": "CN", "ceid": "CN:zh-Hans"})
-        root = ET.fromstring(fetch(url))
+        time.sleep(3 if i else 0)
+        try:                                         # 偶尔 429 限流：某一组失败不影响其它组
+            root = ET.fromstring(fetch(url))
+        except Exception as e:
+            err = e
+            continue
         for it in root.iter("item"):
             title, src = it.findtext("title") or "", it.find("source")
             source = (src.text or "") if src is not None else ""
@@ -181,26 +187,44 @@ def launches():
     for r in res:
         r.pop("_k", None)
     if not res:
-        raise ValueError("no launches")
+        raise err or ValueError("no launches")
     return res[:60]
 
 
-# ── 爱卡：最新上市车型（无日期，补充）───────────────────────
-def xcar():
-    h = fetch("https://newcar.xcar.com.cn/", raw=True).decode("gb18030", "ignore")
-    t = re.sub(r"\s+", " ", html.unescape(re.sub(r"<script.*?</script>|<style.*?</style>|<[^>]+>", " ", h, flags=re.S)))
-    seg = t[t.find("最新上市") + 4: t.find("车型热度排行榜")] if "最新上市" in t else ""
-    items, buf = [], []
-    for tok in seg.split():                          # 「车型名（可能多个词）价格」交替出现
-        if re.fullmatch(r"\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)?万", tok):
-            if buf:
-                items.append({"name": " ".join(buf), "price": tok})
-            buf = []
-        else:
-            buf.append(tok)
-    if not items:
-        raise ValueError("no xcar list")
-    return items[:20]
+# ── 汽车之家新车频道：按月分组的上市报道 + 即将上市日期 ─────────
+AUTOHOME = "https://www.autohome.com.cn/newbrand/"
+NOT_LAUNCHED = re.compile(r"将于|将在|即将|将上市|曝光|前瞻|汇总|预订|预售|探馆|规划|车型信息|预告|官图|申报|公布售价时间")
+
+
+def newcars():
+    b = fetch(AUTOHOME, raw=True)
+    try:
+        t = b.decode("utf-8")
+    except UnicodeDecodeError:
+        t = b.decode("gb18030", "ignore")
+    text = lambda s: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", s))).strip()
+    link = lambda u: re.sub(r"^(?:http:)?//", "https://", u.split("#")[0])
+    now = datetime.now(CST).date()
+    recent = {now.strftime("%Y-%m"), (now.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")}   # 只要本月和上月，旧车进不来
+    launched = []
+    parts = re.split(r'<dt class="month">\s*(20\d\d)年(\d{1,2})月\s*</dt>', t)
+    for y, m, seg in zip(parts[1::3], parts[2::3], parts[3::3]):
+        month = f"{y}-{int(m):02d}"
+        if month not in recent:
+            continue
+        for dd in re.findall(r'<dd class="carinfo">(.*?)</dd>', seg, re.S):
+            a, ti = re.search(r'href="([^"]+/news/[^"]+)"', dd), re.search(r'class="title">(.*?)</span>', dd, re.S)
+            title = text(ti.group(1)) if ti else ""
+            if a and "上市" in title and not NOT_LAUNCHED.search(title):
+                launched.append({"month": month, "title": title, "url": link(a.group(1))})
+    coming = []
+    for y, m, d, name, u in re.findall(r'<span>(20\d\d)年(\d{1,2})月(\d{1,2})日</span>\s*<span>([^<]+)</span>.*?href="([^"]+)"', t, re.S):
+        day = f"{y}-{int(m):02d}-{int(d):02d}"
+        if day >= now.isoformat():
+            coming.append({"date": day, "name": html.unescape(name).strip(), "url": link(u)})
+    if not launched:
+        raise ValueError("本月和上月都没有上市报道，版式可能变了")
+    return {"launched": launched[:40], "coming": sorted(coming, key=lambda x: x["date"])[:12]}
 
 
 def main():
@@ -221,7 +245,7 @@ def main():
         except Exception as e:
             prev = next((s for s in old.get("sources", []) if s["name"] == name), {})
             sources.append({"name": name, "ok": False, "error": str(e)[:120], "updated": prev.get("updated")})
-            return old.get(key) or ({} if key in ("cuts", "sales") else [])
+            return old.get(key) or ({} if key in ("cuts", "sales", "newcars") else [])
 
     data = {
         "updated": now,                          # 每次都变 = 心跳，保证每次运行都有提交
@@ -229,7 +253,7 @@ def main():
         "cuts": run("懂车帝 降价榜", cuts, "cuts"),
         "sales": run("懂车帝 月销量", sales, "sales", old),
         "launches": run("新车上市新闻", launches, "launches"),
-        "xcar": run("爱卡 最新上市", xcar, "xcar"),
+        "newcars": run("汽车之家 新车", newcars, "newcars"),
         "sources": sources,
     }
     DATA_FILE.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")
@@ -240,7 +264,8 @@ def main():
     print("launches", len(data["launches"]))
     for x in data["launches"][:12]:
         print("  ", x["status"], x["date"], x["name"], x["price"], len(x.get("also", [])), "|", x["title"][:46])
-    print("xcar", data["xcar"][:4])
+    nc = data["newcars"] or {}
+    print("newcars", len(nc.get("launched", [])), [(x["month"], x["title"]) for x in nc.get("launched", [])[:4]], nc.get("coming", [])[:3])
     print("failed", [s["name"] for s in sources if not s["ok"]])
 
 

@@ -117,9 +117,15 @@
     .cell-car .cn { min-width: 0; }
     .cell-car .cn small { color: var(--text-3); font-size: 12px; margin-left: 6px; }
     .muted { color: var(--text-3); }
-    .xcar { display: flex; flex-wrap: wrap; gap: 8px; }
-    .xcar span { font-size: 12.5px; padding: 5px 10px; border-radius: 999px; background: var(--panel-2); color: var(--text-2); }
-    .xcar span b { color: var(--text-1); font-weight: 600; margin-right: 6px; }
+    .nc-come { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+    .nc-come a { font-size: 12.5px; padding: 5px 10px; border-radius: 999px; background: var(--panel-2); color: var(--text-2); }
+    .nc-come a:hover { color: var(--text-1); box-shadow: 0 0 0 1px var(--line-2); }
+    .nc-come b { color: var(--text-1); font-weight: 600; margin-right: 6px; }
+    .nc-list { columns: 2; column-gap: 28px; }
+    .nc-list a { display: flex; gap: 10px; padding: 7px 0; font-size: 13px; color: var(--text-1); break-inside: avoid; }
+    .nc-list a:hover { text-decoration: underline; }
+    .nc-list small { color: var(--text-3); flex: none; width: 34px; }
+    @media (max-width: 700px) { .nc-list { columns: 1; } .nc-list a:nth-child(n+7) { display: none; } }
 
     .widget { padding: 16px; }
     .widget h3 { font-size: 13px; font-weight: 700; color: var(--text-2); margin-bottom: 10px; }
@@ -252,7 +258,6 @@
     .kpi[data-kit-item]:hover, a.kpi:hover { box-shadow: 0 0 0 1px var(--line-2), 0 12px 30px rgba(0,0,0,0.25); }
     tr[data-kit-item]:hover td { background: var(--hover); }
     a.mini-row:hover span:first-child { color: var(--text-1); }
-    .xcar span[data-kit-item]:hover { color: var(--text-1); box-shadow: 0 0 0 1px var(--line-2); }
     h2.sec .kit-morelink { margin-left: auto; }
     .list h3 { display: flex; align-items: baseline; gap: 8px; }
     .list h3 .kit-morelink { margin-left: auto; font-size: 12.5px; }
@@ -580,7 +585,7 @@ function render() {
       <div class="panel list"><h3>即将上市 · ${upcoming.length} 款${upcoming.length > HOME_LAUNCH ? `<a class="kit-morelink" href="#/list/launches?status=upcoming">全部 →</a>` : ''}</h3>${upcoming.slice(0, HOME_LAUNCH).map(x => launchRow(x, true)).join('') || '<div class="launch muted">暂无</div>'}</div>
       <div class="panel list"><h3>近期已上市 · ${recent.length} 款${recent.length > HOME_LAUNCH ? `<a class="kit-morelink" href="#/list/launches?status=launched">全部 →</a>` : ''}</h3>${recent.slice(0, HOME_LAUNCH).map(x => launchRow(x, false)).join('')}</div>
     </div>
-    ${D.xcar?.length ? `<div class="panel pad" style="margin-top:12px"><div class="muted" style="font-size:12.5px;margin-bottom:10px">爱卡汽车 · 最新上市车型 · 点开看相关报道</div><div class="xcar">${D.xcar.map(x => `<span data-kit-item="xcar/${XID(x)}"><b>${esc(x.name)}</b>${esc(x.price)}</span>`).join('')}</div></div>` : ''}
+    ${newCarsPanel()}
 
     <h2 class="sec" id="sales">月销量榜<small>懂车帝口径 · 名次变化对比上一个月</small><a class="kit-morelink" href="#/list/sales?month=${state.month}">全部 ${(D.sales[state.month] || []).length} 名 →</a></h2>
     <div class="filters"><div class="chips">${ms.map(k => `<button class="chip ${k === state.month ? 'on' : ''}" data-month="${k}">${ym(k)}</button>`).join('')}</div></div>
@@ -603,10 +608,17 @@ function renderCuts() {
   if (m) { m.href = cutQuery(state); m.textContent = `全部 ${list.length} 款 →`; }
 }
 
-// 新车上市 / 爱卡条目没有稳定编号：按内容生成短哈希做详情链接 id，数据更新、顺序变化后分享链接仍指向同一辆车
+// 新车上市条目没有稳定编号：按内容生成短哈希做详情链接 id，数据更新、顺序变化后分享链接仍指向同一辆车
 const hid = str => { let h = 2166136261; for (const ch of str) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
 const LID = l => 'l' + hid([l.name, l.url || l.title].join('|'));
-const XID = x => 'x' + hid(String(x.name || ''));
+// 汽车之家新车频道：编辑整理的本月 / 上月上市报道和即将上市日期；来源失败时写明停在哪天
+function newCarsPanel() {
+  const n = D.newcars; if (!n?.launched?.length) return '';
+  const src = D.sources.find(s => s.name === '汽车之家 新车'), t = todayISO(), coming = (n.coming || []).filter(x => x.date >= t);
+  return `<div class="panel pad" style="margin-top:12px"><div class="muted" style="font-size:12.5px;margin-bottom:10px"><a href="https://www.autohome.com.cn/newbrand/" target="_blank" rel="noopener">汽车之家新车频道 ↗</a> · 本月和上月上市${src && !src.ok ? ` · <b>抓取失败，数据停在 ${esc((src.updated || '').slice(0, 10) || '未知日期')}</b>` : ''}</div>
+    ${coming.length ? `<div class="nc-come">${coming.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener"><b>${md(x.date)}</b>${esc(x.name)}</a>`).join('')}</div>` : ''}
+    <div class="nc-list">${n.launched.slice(0, 12).map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener"><small>${+x.month.slice(5)} 月</small><span>${esc(x.title)}</span></a>`).join('')}</div></div>`;
+}
 function launchRow(x, up) {
   const today = todayISO(), d = x.date, i = LID(x);
   const left = up && d ? diffDays(today, d) : null;
@@ -708,16 +720,6 @@ KIT.item('launch', id => {
       + KIT.sec('相关车系', rel.length ? `<div class="kit-rows">${rel.map(seriesRow).join('')}</div>` : '')
       + KIT.sec('同车型其它条目', same.length ? `<div class="kit-rows">${same.map(launchLink).join('')}</div>` : ''),
     acts: [{ text: '阅读原文 ↗', href: x.url }] };
-});
-KIT.item('xcar', id => {
-  const x = (D.xcar || []).find(o => XID(o) === id) || (/^\d+$/.test(id) ? D.xcar?.[+id] : null); if (!x) return null;
-  const rel = seriesByName(x.name), news = launchesOf(x.name);
-  return { title: x.name, sub: '爱卡汽车 · 最新上市车型', thumbIcon: '🆕', thumbBg: 'color-mix(in srgb, var(--new) 18%, transparent)',
-    big: `<b>${esc(x.price)}</b><span class="muted">指导价</span>`,
-    body: KIT.sec('相关新车报道', news.length ? `<div class="kit-rows">${news.map(launchLink).join('')}</div>` : '')
-      + KIT.sec('相关车系', rel.length ? `<div class="kit-rows">${rel.map(seriesRow).join('')}</div>` : '')
-      + (news.length || rel.length ? '' : KIT.sec('说明', KIT.p('爱卡新车频道只给出车型名和价格，暂时没有匹配到相关报道或车系数据。'))),
-    acts: [{ text: '爱卡新车频道 ↗', href: 'https://newcar.xcar.com.cn/' }] };
 });
 
 // 列表页
