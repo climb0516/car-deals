@@ -44,7 +44,7 @@ GitHub Pages（index.html）
 | 懂车帝 降价榜 | 接口 `rank_data?rank_data_type=52&city_name=…` | 8 城 × 2 页（offset 0 / 50，每页 50）= 每城最多 100 个车系 | `descender_price` → 最高降价（万），`count` → 最高降幅（%），`car_list[0].car_name` → 降幅最大的配置；只保留 `descender_price` 非空的条目 |
 | 懂车帝 月销量 | 接口 `rank_data_type=11&month=YYYYMM` | 近 6 个月，每月 2 页，最多 100 名 | `count` → 当月销量；只有最近一个月每次重抓，其余月份已在 data.json 里就直接复用 |
 | 新车上市新闻 | Google News RSS（`hl=zh-CN&gl=CN`） | 3 组关键词，去重合并后最多保留 60 条 | `正式上市 售价 万元 when:21d`（已上市）、`将于 月 日 上市 预售 when:30d`（即将上市）、`新车 上市 指导价 万 when:21d`（已上市） |
-| 汽车之家 新车 | 网页解析 [autohome.com.cn/newbrand](https://www.autohome.com.cn/newbrand/)（服务器直出，robots 允许） | 上市报道最多 40 条、即将上市最多 12 条 | 只取本月和上月分组里标题写明已上市的报道（「将于 / 曝光 / 预售」等剔除）；两个月都没有就算失败，沿用旧数据。2026-12-26 起替代爱卡：爱卡那块实际是多年前的热门老车 |
+| 新车频道（汽车之家，备用新浪汽车） | 网页解析 [autohome.com.cn/newbrand](https://www.autohome.com.cn/newbrand/)（服务器直出，robots 允许） | 上市报道最多 40 条、即将上市最多 12 条 | 只取本月和上月分组里标题写明已上市的报道（「将于 / 曝光 / 预售」等剔除）；两个月都没有就算失败，沿用旧数据。汽车之家重试一次仍连不上时，改用新浪汽车 [新车日历](https://auto.sina.com.cn/newcar/)（约 8 款，有具体日期），页面会显示实际来源。2026-12-26 起替代爱卡：爱卡那块实际是多年前的热门老车 |
 
 - 请求量：降价榜 16 次 + 销量 2 次（首次无缓存时 12 次）+ 新闻 3 次 + 汽车之家 1 次，日常约 22 次；降价 / 销量请求之间 `sleep 0.2s`
 - **配置位置**：城市列表在 `scraper.py` 的 `CITIES`；销量月数 `SALES_MONTHS = 6`；接口地址 `RANK_API`；新闻关键词在 `launches()` 里的 `queries` 列表（每项是「搜索词, launched/upcoming」）；汽车之家在 `newcars()`
@@ -80,7 +80,7 @@ GitHub Pages（index.html）
 8. **同车型合并去重**：`norm()` 去掉年款（`\d{4}款`）、「续航 X 公里」、`BRANDS`（比亚迪、吉利、小鹏、问界、小米等 30 个品牌）和 `GENERIC`（全新 / 新款 / 第二代…）后转小写；按发布时间倒序，归一化名互相包含即视为同一车型，保留最新一条，其它报道存入 `also`（最多 12 条），若主条目没价格则用其它报道的价格补上。归一化后为空的条目直接丢弃
 9. 最终最多保留 60 条
 
-**汽车之家（`newcars()`）**：按 `<dt class="month">` 切分月份，读每条 `carinfo` 的标题和链接；右侧「即将上市」读日期、车名、链接，过期的不要。
+**新车频道（`newcars()` → `newcars_autohome()` / `newcars_sina()`）**：按 `<dt class="month">` 切分月份，读每条 `carinfo` 的标题和链接；右侧「即将上市」读日期、车名、链接，过期的不要。
 
 **容错（`main()` 里的 `run()`）**：每个来源单独 try；失败时记录 `ok: false` 和错误信息（截断 120 字），`updated` 保留上次成功的时间，数据沿用 data.json 里的旧值。来源返回空结果也会主动抛错（如 `no cut data`、`no launches`），避免用空数据覆盖。
 

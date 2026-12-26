@@ -611,11 +611,11 @@ function renderCuts() {
 // 新车上市条目没有稳定编号：按内容生成短哈希做详情链接 id，数据更新、顺序变化后分享链接仍指向同一辆车
 const hid = str => { let h = 2166136261; for (const ch of str) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
 const LID = l => 'l' + hid([l.name, l.url || l.title].join('|'));
-// 汽车之家新车频道：编辑整理的本月 / 上月上市报道和即将上市日期；来源失败时写明停在哪天
+// 新车频道（汽车之家，连不上时用新浪新车日历）：编辑整理的本月 / 上月上市报道和即将上市日期；来源失败时写明停在哪天
 function newCarsPanel() {
-  const n = D.newcars; if (!n?.launched?.length) return '';
-  const src = D.sources.find(s => s.name === '汽车之家 新车'), t = todayISO(), coming = (n.coming || []).filter(x => x.date >= t);
-  return `<div class="panel pad" style="margin-top:12px"><div class="muted" style="font-size:12.5px;margin-bottom:10px"><a href="https://www.autohome.com.cn/newbrand/" target="_blank" rel="noopener">汽车之家新车频道 ↗</a> · 本月和上月上市${src && !src.ok ? ` · <b>抓取失败，数据停在 ${esc((src.updated || '').slice(0, 10) || '未知日期')}</b>` : ''}</div>
+  const n = D.newcars; if (!n?.launched?.length && !n?.coming?.length) return '';
+  const src = D.sources.find(s => s.name === '新车频道'), t = todayISO(), coming = (n.coming || []).filter(x => x.date >= t);
+  return `<div class="panel pad" style="margin-top:12px"><div class="muted" style="font-size:12.5px;margin-bottom:10px"><a href="${esc(n.src?.url || 'https://www.autohome.com.cn/newbrand/')}" target="_blank" rel="noopener">${esc(n.src?.name || '汽车之家新车频道')} ↗</a> · 近期上市和即将上市${src && !src.ok ? ` · <b>抓取失败，数据停在 ${esc((src.updated || '').slice(0, 10) || '未知日期')}</b>` : ''}</div>
     ${coming.length ? `<div class="nc-come">${coming.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener"><b>${md(x.date)}</b>${esc(x.name)}</a>`).join('')}</div>` : ''}
     <div class="nc-list">${n.launched.slice(0, 12).map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener"><small>${+x.month.slice(5)} 月</small><span>${esc(x.title)}</span></a>`).join('')}</div></div>`;
 }

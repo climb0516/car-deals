@@ -4,7 +4,7 @@
 - 降价榜：懂车帝排行榜接口 rank_data_type=52（本地经销商报价，按城市）
 - 月销量榜：懂车帝排行榜接口 rank_data_type=11（支持 month=YYYYMM）
 - 新车上市 / 即将上市：Google News RSS 标题解析
-- 近期上市 / 即将上市（补充）：汽车之家新车频道（按月分组，编辑整理）
+- 近期上市 / 即将上市（补充）：汽车之家新车频道（按月分组，编辑整理），连不上时用新浪汽车新车日历
 懂车帝接口没有公开文档，类型编号为实测结果。
 """
 import gzip, html, json, re, time, urllib.parse, urllib.request
@@ -196,7 +196,42 @@ AUTOHOME = "https://www.autohome.com.cn/newbrand/"
 NOT_LAUNCHED = re.compile(r"将于|将在|即将|将上市|曝光|前瞻|汇总|预订|预售|探馆|规划|车型信息|预告|官图|申报|公布售价时间")
 
 
+SINA = "https://auto.sina.com.cn/newcar/"
+
+
 def newcars():
+    """汽车之家（条目多）→ 海外线路偶尔握手超时，重试一次 → 仍不行用新浪「新车日历」（只有近期几款，但有具体日期）"""
+    errs = []
+    for fn in (newcars_autohome, newcars_autohome, newcars_sina):
+        try:
+            return fn()
+        except Exception as e:
+            errs.append(f"{fn.__name__[8:]}: {e}")
+            print("newcars", errs[-1])
+    raise ValueError("; ".join(errs[1:]))
+
+
+def newcars_sina():
+    t = fetch(SINA)
+    now = datetime.now(CST).date()
+    old_day = (now - timedelta(days=45)).isoformat()
+    launched, coming = [], []
+    for li in re.findall(r'<li>\s*<p class="tit"><span class="date">.*?</li>', t, re.S):
+        day = re.search(r'class="date">(20\d\d-\d\d-\d\d)<', li)
+        nm = re.search(r'class="name"><a href="([^"]+)"[^>]*>([^<]+)<', li)
+        if not day or not nm or day.group(1) < old_day:
+            continue
+        d, u, name = day.group(1), re.sub(r"^(?:https?:)?//", "https://", nm.group(1)), html.unescape(nm.group(2)).strip()
+        if d > now.isoformat():
+            coming.append({"date": d, "name": name, "url": u})
+        else:
+            launched.append({"month": d[:7], "title": f"{name}（{int(d[5:7])}月{int(d[8:])}日上市）", "url": u})
+    if not launched and not coming:
+        raise ValueError("新车日历为空，版式可能变了")
+    return {"src": {"name": "新浪汽车 新车日历", "url": SINA}, "launched": launched[::-1], "coming": sorted(coming, key=lambda x: x["date"])}
+
+
+def newcars_autohome():
     b = fetch(AUTOHOME, raw=True)
     try:
         t = b.decode("utf-8")
@@ -224,7 +259,7 @@ def newcars():
             coming.append({"date": day, "name": html.unescape(name).strip(), "url": link(u)})
     if not launched:
         raise ValueError("本月和上月都没有上市报道，版式可能变了")
-    return {"launched": launched[:40], "coming": sorted(coming, key=lambda x: x["date"])[:12]}
+    return {"src": {"name": "汽车之家新车频道", "url": AUTOHOME}, "launched": launched[:40], "coming": sorted(coming, key=lambda x: x["date"])[:12]}
 
 
 def main():
@@ -240,7 +275,7 @@ def main():
     def run(name, fn, key, *args):
         try:
             res = fn(*args)
-            sources.append({"name": name, "ok": True, "count": len(res), "updated": now})
+            sources.append({"name": name, "ok": True, "count": len(res["launched"]) if key == "newcars" else len(res), "updated": now})
             return res
         except Exception as e:
             prev = next((s for s in old.get("sources", []) if s["name"] == name), {})
@@ -253,7 +288,7 @@ def main():
         "cuts": run("懂车帝 降价榜", cuts, "cuts"),
         "sales": run("懂车帝 月销量", sales, "sales", old),
         "launches": run("新车上市新闻", launches, "launches"),
-        "newcars": run("汽车之家 新车", newcars, "newcars"),
+        "newcars": run("新车频道", newcars, "newcars"),
         "sources": sources,
     }
     DATA_FILE.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")
